@@ -49,6 +49,7 @@ import {
   logPaymentEvent,
 } from "../utils/payment-observability";
 import { computeDerivedHints } from "../utils/payment-hints";
+import { encodeBase64Json, decodeBase64Json } from "../utils/encoding";
 import type { DerivedHints } from "../utils/payment-hints";
 
 // =============================================================================
@@ -82,28 +83,6 @@ const TOKEN_CONTRACTS: Record<"mainnet" | "testnet", Record<"sBTC" | "USDCx", To
 // =============================================================================
 // Helper Functions
 // =============================================================================
-
-/**
- * Encode object to base64 JSON for headers
- */
-function encodeBase64Json(obj: unknown): string {
-  const json = JSON.stringify(obj, (_, value) =>
-    typeof value === "bigint" ? value.toString() : value
-  );
-  return btoa(json);
-}
-
-/**
- * Decode base64 JSON from header
- */
-function decodeBase64Json<T>(base64: string): T | null {
-  try {
-    const json = atob(base64);
-    return JSON.parse(json) as T;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Convert token type and contract to v2 asset string

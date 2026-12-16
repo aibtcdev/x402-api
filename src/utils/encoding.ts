@@ -59,3 +59,38 @@ export function encodeOutput(bytes: Uint8Array, encoding: "hex" | "base64"): str
   }
   return `0x${bytesToHex(bytes)}`;
 }
+
+/**
+ * Encode a value as base64 of its UTF-8 JSON, for x402 headers
+ * (payment-required, payment-response).
+ *
+ * btoa() alone takes code points only up to U+00FF: it throws on anything
+ * above (e.g. an em dash in a decoded request path) and writes Latin-1, not
+ * UTF-8, for the rest. x402-stacks decodes these headers as UTF-8
+ * (Buffer.from(header, "base64").toString("utf-8")), so encode the UTF-8
+ * bytes. Output is unchanged for ASCII JSON.
+ */
+export function encodeBase64Json(obj: unknown): string {
+  const json = JSON.stringify(obj, (_, value) =>
+    typeof value === "bigint" ? value.toString() : value
+  );
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+/**
+ * Decode a base64 UTF-8 JSON header (payment-signature). Returns null when
+ * the header is not valid base64 or not JSON. Clients such as x402-stacks
+ * encode with Buffer.from(json).toString("base64"), i.e. UTF-8 bytes.
+ */
+export function decodeBase64Json<T>(base64: string): T | null {
+  try {
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  } catch {
+    return null;
+  }
+}
