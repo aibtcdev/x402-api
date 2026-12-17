@@ -50,6 +50,7 @@ import {
 } from "../utils/payment-observability";
 import { computeDerivedHints } from "../utils/payment-hints";
 import type { DerivedHints } from "../utils/payment-hints";
+import { getPrePaymentValidator } from "./pre-payment-validation";
 
 // =============================================================================
 // Types
@@ -374,7 +375,21 @@ export function x402Middleware(
         }
       }
     } else {
-      // Fixed tier pricing
+      // Fixed tier pricing. Routes with a pre-payment validator reject an invalid
+      // body here, before the 402 or settlement, so a bad request is never charged.
+      const validate = getPrePaymentValidator(c.req.path);
+      if (validate) {
+        let body: unknown;
+        try {
+          body = await c.req.json();
+        } catch {
+          return c.json({ ok: false, tokenType, error: "Invalid JSON body" }, 400);
+        }
+        const error = validate(body);
+        if (error) {
+          return c.json({ ok: false, tokenType, error }, 400);
+        }
+      }
       priceEstimate = getFixedTierEstimate(tier, tokenType);
     }
 
