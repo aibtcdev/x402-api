@@ -9,6 +9,7 @@ import { SimpleEndpoint } from "../base";
 import { tokenTypeParam, response400, response402 } from "../schema";
 import { parseInputData, encodeOutput } from "../../utils/encoding";
 import type { AppContext } from "../../types";
+import { validateHashingBody } from "../../middleware/pre-payment-validation";
 
 /**
  * Configuration for creating a hashing endpoint
@@ -86,15 +87,13 @@ export function createHashingEndpoint(config: HashingEndpointConfig) {
       const body = await this.parseBody<{ data?: string; encoding?: string }>(c);
       if (body instanceof Response) return body;
 
-      const { data, encoding = "hex" } = body;
-
-      if (!data || typeof data !== "string") {
-        return this.errorResponse(c, "data field is required", 400);
+      // Same check the x402 middleware runs before payment (pre-payment-validation.ts).
+      const invalid = validateHashingBody(body);
+      if (invalid) {
+        return this.errorResponse(c, invalid, 400);
       }
 
-      if (encoding !== "hex" && encoding !== "base64") {
-        return this.errorResponse(c, "encoding must be 'hex' or 'base64'", 400);
-      }
+      const { data, encoding = "hex" } = body as { data: string; encoding?: "hex" | "base64" };
 
       const inputBytes = parseInputData(data);
       const hashBytes = await config.computeHash(inputBytes);
