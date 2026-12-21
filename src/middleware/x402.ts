@@ -62,6 +62,25 @@ export interface X402MiddlewareOptions {
   dynamic?: boolean;
   /** Custom price estimator for dynamic pricing */
   estimator?: (body: unknown, tokenType: TokenType, log: Logger) => PriceEstimate;
+  /**
+   * Pre-payment request validation for fixed-price routes. Runs before the
+   * 402 challenge and before settlement, so an invalid request is rejected
+   * with 400 instead of being charged first (#158). Dynamic routes already
+   * validate their body while pricing and ignore this hook.
+   */
+  prePaymentValidation?: PrePaymentValidator;
+}
+
+/** See src/middleware/pre-payment-validation.ts for the route registry. */
+export interface PrePaymentValidator {
+  /** Parse the JSON body first; malformed JSON is a 400 before payment. */
+  parseBody?: boolean;
+  /** Return an error message to reject with 400, or null to accept. */
+  validate: (input: {
+    body: unknown;
+    query: (name: string) => string | undefined;
+    path: string;
+  }) => string | null;
 }
 
 // =============================================================================
@@ -283,7 +302,7 @@ function getRetryAction(code: string): string {
 export function x402Middleware(
   options: X402MiddlewareOptions = {}
 ): MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> {
-  const { tier = "standard", dynamic = false, estimator } = options;
+  const { tier = "standard", dynamic = false, estimator, prePaymentValidation } = options;
 
   return async (c, next) => {
     const log = c.var.logger;
@@ -376,6 +395,29 @@ export function x402Middleware(
     } else {
       // Fixed tier pricing
       priceEstimate = getFixedTierEstimate(tier, tokenType);
+
+      // Validate the request before issuing a 402 or settling, when the
+      // route provides a validator. Without this, settlement runs
+      // first and the handler's 400 arrives after the payer was charged
+      // (#158). Hono caches the parsed JSON, so the handler can still
+      // call c.req.json() itself.
+      if (prePaymentValidation) {
+        if (prePaymentValidation.parseBody) {
+          try {
+            parsedBody = await c.req.json();
+          } catch {
+            return c.json({ ok: false, tokenType, error: "Invalid JSON body" }, 400);
+          }
+        }
+        const validationError = prePaymentValidation.validate({
+          body: parsedBody,
+          query: (name) => c.req.query(name),
+          path: c.req.path,
+        });
+        if (validationError) {
+          return c.json({ ok: false, tokenType, error: validationError }, 400);
+        }
+      }
     }
 
     // Skip payment for free tier

@@ -19,6 +19,7 @@ import type { MetricsRecord } from "./durable-objects/MetricsDO";
 import { TIER_PRICING } from "./services/pricing";
 import { loggerMiddleware } from "./utils/logger";
 import { x402Middleware } from "./middleware/x402";
+import { getPrePaymentValidator } from "./middleware/pre-payment-validation";
 
 // Inference endpoints
 import { OpenRouterListModels, OpenRouterChat } from "./endpoints/inference/openrouter";
@@ -331,6 +332,13 @@ app.use("*", async (c, next) => {
   const middleware = x402Middleware({
     tier: isDynamic ? "standard" : tier,
     dynamic: isDynamic,
+    // #158: validate fixed-price input before the 402/settlement.
+    // Hashing routes are covered by #159; this registry covers stacks,
+    // storage, and fixed-price Cloudflare chat. Dynamic routes validate
+    // while pricing and get no validator here.
+    prePaymentValidation: isDynamic
+      ? undefined
+      : getPrePaymentValidator(c.req.method, path),
   });
 
   return middleware(c, next);
